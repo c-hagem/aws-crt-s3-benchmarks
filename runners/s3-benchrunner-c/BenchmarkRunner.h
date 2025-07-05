@@ -41,6 +41,7 @@ struct BenchmarkConfig
     std::string region;
     double targetThroughputGbps;
     std::vector<std::string> networkInterfaceNames;
+    uint64_t memoryLimitGb; // Memory limit in GB
 
     std::string telemetryFileBasePath = "";
 
@@ -50,6 +51,7 @@ struct BenchmarkConfig
         std::string_view region,
         double targetThroughputGbps,
         std::string_view network_interfaces,
+        uint64_t memoryLimitGb,
         std::string_view telemetryFileBasePath);
 
     uint64_t bytesPerRun() const;

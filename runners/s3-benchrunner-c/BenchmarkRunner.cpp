@@ -84,9 +84,10 @@ BenchmarkConfig::BenchmarkConfig(
     std::string_view region,
     double targetThroughputGbps,
     std::string_view networkInterfaceNames,
+    uint64_t memoryLimitGb,
     std::string_view telemetryFileBasePath)
     : bucket(bucket), region(region), targetThroughputGbps(targetThroughputGbps),
-      telemetryFileBasePath(telemetryFileBasePath)
+      memoryLimitGb(memoryLimitGb), telemetryFileBasePath(telemetryFileBasePath)
 {
     auto f = ifstream(string(jsonFilepath));
     if (!f)
@@ -291,6 +292,7 @@ struct Args
     // Optional arguments
     string networkInterfaceNames = "";
     bool telemetry = false;
+    uint64_t memoryLimitGb = 0;
 };
 
 int benchmarkRunnerMain(int argc, char *argv[], const CreateRunnerFromNameFn &createRunnerFromName)
@@ -298,14 +300,14 @@ int benchmarkRunnerMain(int argc, char *argv[], const CreateRunnerFromNameFn &cr
     // START Argument Parsing
     argh::parser cmdl;
     // pre-register optional named arguments to support --param_name param_value syntax
-    cmdl.add_params({"--nic"});
+    cmdl.add_params({"--nic", "--memory-limit-gb"});
     cmdl.parse(argc, argv);
 
     if (cmdl[{"-h", "--help"}] || cmdl.pos_args().size() < 6)
     {
         fail(
             std::string("usage: ") + argv[0] +
-            " S3_CLIENT WORKLOAD BUCKET REGION TARGET_THROUGHPUT [--nic name1,name2] [--telemetry]");
+            " S3_CLIENT WORKLOAD BUCKET REGION TARGET_THROUGHPUT [--nic name1,name2] [--memory-limit-gb N] [--telemetry]");
     }
 
     struct Args parsedArgs;
@@ -319,6 +321,14 @@ int benchmarkRunnerMain(int argc, char *argv[], const CreateRunnerFromNameFn &cr
 
     // Parse optional named arguments
     cmdl("nic") >> parsedArgs.networkInterfaceNames;
+    
+    // Parse memory limit if provided
+    if (cmdl("memory-limit-gb"))
+    {
+        string memLimitStr;
+        cmdl("memory-limit-gb") >> memLimitStr;
+        parsedArgs.memoryLimitGb = stoull(memLimitStr);
+    }
 
     if (cmdl["telemetry"])
     {
@@ -353,6 +363,7 @@ int benchmarkRunnerMain(int argc, char *argv[], const CreateRunnerFromNameFn &cr
         parsedArgs.region,
         parsedArgs.targetThroughputGbps,
         parsedArgs.networkInterfaceNames,
+        parsedArgs.memoryLimitGb,
         telemetryFileBasePath);
     unique_ptr<BenchmarkRunner> benchmark = createRunnerFromName(parsedArgs.s3ClientId, config);
     uint64_t bytesPerRun = config.bytesPerRun();

@@ -26,6 +26,10 @@ parser.add_argument(
     '--throughput', required=True, type=float,
     help='Target network throughput in gigabit/s (e.g. 100.0)')
 parser.add_argument(
+    '--memory-limit-gb', type=int, default=0,
+    help='Memory limit for S3 client in GB. ' +
+    'If omitted, defaults are used based on target throughput.')
+parser.add_argument(
     '--workloads', nargs='+',
     help='Paths to specific workload JSON files. ' +
     'If omitted, everything in workloads/ is run.')
@@ -62,6 +66,9 @@ for workload in workloads:
 
     cmd += [args.s3_client, str(workload), args.bucket,
             args.region, str(args.throughput)]
+
+    if args.memory_limit_gb > 0:
+        cmd += ["--memory-limit-gb", str(args.memory_limit_gb)]
 
     start_time = datetime.now(timezone.utc)
     result = run(cmd, check=False, capture_output=True)
