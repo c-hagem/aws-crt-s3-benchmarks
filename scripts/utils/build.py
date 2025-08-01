@@ -51,13 +51,25 @@ def _build_c(work_dir: Path, branch: Optional[str]) -> list[str]:
         'aws-c-auth',
         'aws-c-s3',
     ]
+
+    git_overrides = {
+        'aws-c-s3': ("https://github.com/c-hagem/aws-c-s3.git" , "chunking_when_data_arrives")
+    }
+
     if sys.platform in ['darwin', 'win32']:
         deps.remove('aws-lc')
         deps.remove('s2n')
 
     for dep_name in deps:
         src_dir = work_dir/dep_name
-        fetch_git_repo(url=f'https://github.com/awslabs/{dep_name}.git',
+        if dep_name in git_overrides:
+            print(f"Overriding dependency {dep_name}")
+            url, branch = git_overrides[dep_name]
+            fetch_git_repo(url=url,
+                       dir=src_dir,
+                       preferred_branch=branch)
+        else:
+            fetch_git_repo(url=f'https://github.com/awslabs/{dep_name}.git',
                        dir=src_dir,
                        preferred_branch=branch)
 
