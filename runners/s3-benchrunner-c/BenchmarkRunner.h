@@ -42,6 +42,8 @@ struct BenchmarkConfig
     double targetThroughputGbps;
     std::vector<std::string> networkInterfaceNames;
     uint64_t memoryLimitGb; // Memory limit in GB
+    uint16_t elgThreads = 0; // Event loop group threads (0 = default)
+    bool jsonOutput = false; // Output results in JSON format
 
     std::string telemetryFileBasePath = "";
 
@@ -52,6 +54,8 @@ struct BenchmarkConfig
         double targetThroughputGbps,
         std::string_view network_interfaces,
         uint64_t memoryLimitGb,
+        uint16_t elgThreads,
+        bool jsonOutput,
         std::string_view telemetryFileBasePath);
 
     uint64_t bytesPerRun() const;

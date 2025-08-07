@@ -85,9 +85,12 @@ BenchmarkConfig::BenchmarkConfig(
     double targetThroughputGbps,
     std::string_view networkInterfaceNames,
     uint64_t memoryLimitGb,
+    uint16_t elgThreads,
+    bool jsonOutput,
     std::string_view telemetryFileBasePath)
     : bucket(bucket), region(region), targetThroughputGbps(targetThroughputGbps),
-      memoryLimitGb(memoryLimitGb), telemetryFileBasePath(telemetryFileBasePath)
+      memoryLimitGb(memoryLimitGb), elgThreads(elgThreads), jsonOutput(jsonOutput),
+      telemetryFileBasePath(telemetryFileBasePath)
 {
     auto f = ifstream(string(jsonFilepath));
     if (!f)
@@ -293,6 +296,8 @@ struct Args
     string networkInterfaceNames = "";
     bool telemetry = false;
     uint64_t memoryLimitGb = 0;
+    uint16_t elgThreads = 0;
+    bool jsonOutput = false;
 };
 
 int benchmarkRunnerMain(int argc, char *argv[], const CreateRunnerFromNameFn &createRunnerFromName)
@@ -300,14 +305,14 @@ int benchmarkRunnerMain(int argc, char *argv[], const CreateRunnerFromNameFn &cr
     // START Argument Parsing
     argh::parser cmdl;
     // pre-register optional named arguments to support --param_name param_value syntax
-    cmdl.add_params({"--nic", "--memory-limit-gb"});
+    cmdl.add_params({"--nic", "--memory-limit-gb", "--elg-threads"});
     cmdl.parse(argc, argv);
 
     if (cmdl[{"-h", "--help"}] || cmdl.pos_args().size() < 6)
     {
         fail(
             std::string("usage: ") + argv[0] +
-            " S3_CLIENT WORKLOAD BUCKET REGION TARGET_THROUGHPUT [--nic name1,name2] [--memory-limit-gb N] [--telemetry]");
+            " S3_CLIENT WORKLOAD BUCKET REGION TARGET_THROUGHPUT [--nic name1,name2] [--memory-limit-gb N] [--elg-threads N] [--json-output] [--telemetry]");
     }
 
     struct Args parsedArgs;
@@ -321,13 +326,26 @@ int benchmarkRunnerMain(int argc, char *argv[], const CreateRunnerFromNameFn &cr
 
     // Parse optional named arguments
     cmdl("nic") >> parsedArgs.networkInterfaceNames;
-    
+
     // Parse memory limit if provided
     if (cmdl("memory-limit-gb"))
     {
         string memLimitStr;
         cmdl("memory-limit-gb") >> memLimitStr;
         parsedArgs.memoryLimitGb = stoull(memLimitStr);
+    }
+
+    // Parse ELG threads if provided
+    if (cmdl("elg-threads"))
+    {
+        string elgThreadsStr;
+        cmdl("elg-threads") >> elgThreadsStr;
+        parsedArgs.elgThreads = static_cast<uint16_t>(stoul(elgThreadsStr));
+    }
+
+    if (cmdl["json-output"])
+    {
+        parsedArgs.jsonOutput = true;
     }
 
     if (cmdl["telemetry"])
@@ -364,12 +382,15 @@ int benchmarkRunnerMain(int argc, char *argv[], const CreateRunnerFromNameFn &cr
         parsedArgs.targetThroughputGbps,
         parsedArgs.networkInterfaceNames,
         parsedArgs.memoryLimitGb,
+        parsedArgs.elgThreads,
+        parsedArgs.jsonOutput,
         telemetryFileBasePath);
     unique_ptr<BenchmarkRunner> benchmark = createRunnerFromName(parsedArgs.s3ClientId, config);
     uint64_t bytesPerRun = config.bytesPerRun();
 
     // Repeat benchmark until we exceed maxRepeatCount or maxRepeatSecs
     std::vector<double> durations;
+    json iterationResults = json::array();
     auto appStart = high_resolution_clock::now();
     for (int runNumber = 1; runNumber <= config.maxRepeatCount; ++runNumber)
     {
@@ -384,10 +405,38 @@ int benchmarkRunnerMain(int argc, char *argv[], const CreateRunnerFromNameFn &cr
         StatsPrintf("Run:%d Secs:%f Gb/s:%f\n", runNumber, runSecs, bytesToGigabit(bytesPerRun) / runSecs);
         fflush(stdout);
 
+        // Add iteration data for JSON output
+        if (config.jsonOutput)
+        {
+            json iterationData;
+            iterationData["iteration"] = runNumber;
+            iterationData["duration_seconds"] = runSecs;
+            iterationData["bytes_transferred"] = bytesPerRun;
+            iterationData["throughput_gbps"] = bytesToGigabit(bytesPerRun) / runSecs;
+            iterationResults.push_back(iterationData);
+        }
+
         // break out if we've exceeded maxRepeatSecs
         duration<double> appDurationSecs = high_resolution_clock::now() - appStart;
         if (appDurationSecs >= 1s * config.maxRepeatSecs)
             break;
+    }
+
+    // Write JSON output if requested
+    if (config.jsonOutput)
+    {
+        json output;
+        output["iterations"] = iterationResults;
+        output["total_bytes_per_run"] = bytesPerRun;
+        output["total_iterations"] = durations.size();
+        output["mem_limit"] = config.memoryLimitGb;
+        output["elg_threads"] = config.elgThreads;
+
+        ofstream jsonFile("benchmark_results.json");
+        jsonFile << output.dump(4) << endl;
+        jsonFile.close();
+
+        cout << "JSON results written to benchmark_results.json" << endl;
     }
 
     printAllStats(bytesPerRun, durations);
